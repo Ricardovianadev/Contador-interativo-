@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+ <meta charset="UTF-8">
+ <title>Lista de Tarefas</title>
+</head>
+<body>
+ <h1>Minha Lista de Tarefas</h1>
+ <input type="text" id="novaTarefa" placeholder="Digite uma tarefa">
+ <button id="btnAdicionar">Adicionar</button>
+ <ul id="lista"></ul>
+ <script>
+
+// Variáveis
+const input = document.getElementById("novaTarefa");
+const botao = document.getElementById("btnAdicionar");
+const lista = document.getElementById("lista");
+// Função para adicionar uma tarefa
+function adicionarTarefa() {
+ const texto = input.value.trim();
+ if (texto === "") {
+ alert("Digite uma tarefa!");
+ return;
+ }
+ const item = document.createElement("li");
+ item.textContent = texto;
+ item.addEventListener("click", () => {
+ item.style.textDecoration =
+ item.style.textDecoration === "line-through" ? "none" : "line-through";
+ });
+ lista.appendChild(item);
+ input.value = "";
+}
+botao.addEventListener("click", adicionarTarefa);
+
+
+ </script>
+</body>
+</html>

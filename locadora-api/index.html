@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Controle de Locação de Motos (API)</title>
+<style>
+body{font-family:system-ui;padding:20px;background:linear-gradient(135deg,#5f585b,#f5f0f1);color:#111;min-height:100vh;}
+.card{background:#fff;padding:12px;border-radius:10px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,0.15);}
+form{display:grid;gap:8px}input, select, button, textarea{padding:8px;border-radius:6px;border:1px solid #ddd;font-size:14px}
+table{width:100%;border-collapse:collapse;margin-top:8px}th, td{padding:8px;border-bottom:1px solid #eee;text-align:left;font-size:13px}
+.actions button{margin-right:6px;margin-top:2px;cursor:pointer}
+.modal-bg{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);display:none;justify-content:center;align-items:center;z-index:999;}
+.modal{background:#fff;padding:20px;border-radius:10px;width:320px;}
+.modal h3{margin-top:0}
+.modal input, .modal select, .modal textarea{width:100%;margin-bottom:10px;}
+.modal button{width:48%;margin-right:4%;margin-top:4px;}
+</style>
+</head>
+<body>
+<h1>Controle de Locação de Motos (API)</h1>
+
+<!-- Cadastro de motos -->
+<section class="card">
+  <strong>Cadastro de motos</strong>
+  <form id="formMoto">
+    <input id="motoName" placeholder="Placa/Modelo" required>
+    <input id="motoKm" type="number" placeholder="Km inicial" value="0">
+    <button type="submit">Adicionar moto</button>
+  </form>
+  <div id="motoList"></div>
+</section>
+
+<!-- Registrar aluguel -->
+<section class="card">
+  <strong>Registrar aluguel</strong>
+  <form id="formAluguel">
+    <select id="selectMoto"></select>
+    <input id="cliente" placeholder="Nome do cliente" required>
+    <input id="dataRetirada" type="date" required>
+    <input id="dataDevolucao" type="date" placeholder="Data prevista devolução">
+    <input id="kmRetirada" type="number" placeholder="Km retirada">
+    <input id="valorSemanal" type="number" step="0.01" placeholder="Valor semanal">
+    <input id="valorCaucao" type="number" step="0.01" placeholder="Caução">
+    <button type="submit">Registrar aluguel</button>
+  </form>
+</section>
+
+<!-- Aluguéis ativos -->
+<section class="card">
+  <strong>Aluguéis ativos</strong>
+  <div id="alugueisAtivos"></div>
+</section>
+
+<!-- Modal Custos / Manutenção -->
+<div class="modal-bg" id="modalCusto">
+  <div class="modal">
+    <h3>Adicionar / Editar Custo</h3>
+    <select id="tipoCusto">
+      <option value="Transferência">Transferência</option>
+      <option value="IPVA">IPVA</option>
+      <option value="Licenciamento">Licenciamento</option>
+      <option value="Seguro">Seguro</option>
+      <option value="Manutenção">Manutenção</option>
+    </select>
+    <input type="number" id="valorCusto" placeholder="Valor">
+    <input type="date" id="dataCusto">
+    <div>
+      <button id="confirmCusto">Confirmar</button>
+      <button id="cancelCusto">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Detalhes do Aluguel -->
+<div class="modal-bg" id="modalDetalhesAluguel">
+  <div class="modal" style="width:400px;">
+    <h3>Detalhes do Aluguel</h3>
+    <strong>Observações:</strong>
+    <div id="listaObservacoesDetalhes" style="max-height:100px;overflow-y:auto;margin-bottom:5px;border:1px solid #ddd;padding:5px;border-radius:5px;"></div>
+    <textarea id="observacoesTextoDetalhes" placeholder="Nova observação..." style="width:100%;height:50px;margin-bottom:10px;"></textarea>
+    <strong>Pagamentos:</strong>
+    <div id="listaPagamentosDetalhes" style="max-height:100px;overflow-y:auto;margin-bottom:10px;border:1px solid #ddd;padding:5px;border-radius:5px;"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:5px;">
+      <button id="btnConfirmarObservacaoDetalhes">Salvar Observação</button>
+      <button id="btnFecharDetalhes">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Devolução -->
+<div class="modal-bg" id="modalDevolucao">
+  <div class="modal">
+    <h3>Registrar Devolução</h3>
+    <input type="number" id="kmDevolucao" placeholder="Km devolução" required>
+    <input type="date" id="dataDevolucao" required>
+    <textarea id="observacaoDevolucao" placeholder="Observação"></textarea>
+    <div>
+      <button id="btnConfirmarDevolucao">Confirmar</button>
+      <button id="btnCancelarDevolucao">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Pagamento -->
+<div class="modal-bg" id="modalPagamento">
+  <div class="modal">
+    <h3>Registrar Pagamento</h3>
+    <input type="number" step="0.01" id="valorPagamento" placeholder="Valor" required>
+    <input type="date" id="dataPagamento" required>
+    <div>
+      <button id="btnConfirmarPagamento">Confirmar</button>
+      <button id="btnCancelarPagamento">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API='http://localhost:3000';
+let aluguelIdDetalhes=null;
+let motoIdCusto=null;
+let custoEditarId=null;
+let aluguelIdDevolucao=null;
+let aluguelIdPagamento=null;
+
+async function safeFetch(url,options){ try{ const res=await fetch(url,options); if(!res.ok) return []; return await res.json();}catch(e){console.error(e); return [];} }
+
+// --- API ---
+async function fetchMotos(){ return safeFetch(API+'/motos'); }
+async function addMoto(nome,km){ return safeFetch(API+'/motos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome,km})}); }
+async function updateMoto(id,km){ return safeFetch(`${API}/motos/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({km})}); }
+async function deleteMoto(id){ return safeFetch(`${API}/motos/${id}`,{method:'DELETE'}); }
+
+async function fetchCustos(motoId){ return safeFetch(`${API}/motos/${motoId}/custos`); }
+async function addCusto(motoId,tipo,valor,data){ return safeFetch(`${API}/motos/${motoId}/custos`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tipo,valor:Number(valor),data})}); }
+async function editarCusto(id,tipo,valor,data){ return safeFetch(`${API}/custos/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({tipo,valor:Number(valor),data})}); }
+async function removerCusto(id){ return safeFetch(`${API}/custos/${id}`,{method:'DELETE'}); }
+
+async function fetchAlugueis(){ return safeFetch(API+'/alugueis'); }
+async function addAluguel(aluguel){ return safeFetch(API+'/alugueis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(aluguel)}); }
+async function deleteAluguel(id){ return safeFetch(`${API}/alugueis/${id}`,{method:'DELETE'}); }
+
+async function fetchObservacoes(aluguelId){ return safeFetch(`${API}/alugueis/${aluguelId}/observacoes`); }
+async function addObservacao(aluguelId,texto){ return safeFetch(`${API}/alugueis/${aluguelId}/observacoes`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({texto})}); }
+async function fetchPagamentos(aluguelId){ return safeFetch(`${API}/alugueis/${aluguelId}/pagamentos`); }
+
+// --- Render ---
+async function renderMotos(){
+  const motos=await fetchMotos();
+  const list=document.getElementById('motoList');
+  const select=document.getElementById('selectMoto');
+  list.innerHTML=''; select.innerHTML='';
+  if(motos.length===0){ list.innerHTML='Nenhuma moto cadastrada.'; return; }
+
+  const table=document.createElement('table');
+  table.innerHTML='<tr><th>Moto</th><th>Km</th><th>Ações</th></tr>';
+
+  for(const m of motos){
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${m.nome}</td><td>${m.km}</td>
+      <td>
+        <button class="editar-km" data-id="${m.id}">Atualizar km</button>
+        <button class="remover-moto" data-id="${m.id}">Remover</button>
+        <button class="abrir-custo" data-moto="${m.id}">Custos</button>
+      </td>`;
+    table.appendChild(tr);
+    const opt=document.createElement('option'); opt.value=m.id; opt.textContent=m.nome; select.appendChild(opt);
+  }
+  list.appendChild(table);
+
+  document.querySelectorAll('.editar-km').forEach(btn=>btn.addEventListener('click',async ()=>{ const km=prompt('Novo km:'); if(km) await updateMoto(btn.dataset.id,Number(km)); renderMotos(); }));
+  document.querySelectorAll('.remover-moto').forEach(btn=>btn.addEventListener('click',async ()=>{ if(!confirm('Remover moto?')) return; await deleteMoto(btn.dataset.id); renderMotos(); }));
+  document.querySelectorAll('.abrir-custo').forEach(btn=>btn.addEventListener('click',()=>abrirModalCusto(btn.dataset.moto)));
+}
+
+async function renderAlugueis(){
+  const alugueis=await fetchAlugueis();
+  const motos=await fetchMotos();
+  const container=document.getElementById('alugueisAtivos');
+  container.innerHTML='';
+  if(alugueis.length===0){ container.innerHTML='Nenhum aluguel ativo.'; return; }
+
+  const table=document.createElement('table');
+  table.innerHTML='<tr><th>Moto</th><th>Cliente</th><th>Retirada</th><th>Prev.Dev</th><th>Ações</th></tr>';
+  for(const a of alugueis){
+    const moto=motos.find(m=>m.id===a.motoId)||{nome:'(removida)'};
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${moto.nome}</td><td>${a.cliente}</td><td>${a.retirada}</td><td>${a.devolucaoPrevista||'-'}</td>
+      <td class="actions">
+        <button class="detalhes-aluguel" data-id="${a.id}">Detalhes</button>
+        <button class="devolucao" data-id="${a.id}">Devolução</button>
+        <button class="pagamento" data-id="${a.id}">Pagamento</button>
+        <button class="remover-aluguel" data-id="${a.id}">Remover</button>
+      </td>`;
+    table.appendChild(tr);
+  }
+  container.appendChild(table);
+
+  document.querySelectorAll('.detalhes-aluguel').forEach(btn=>btn.addEventListener('click',()=>abrirModalDetalhesAluguel(btn.dataset.id)));
+  document.querySelectorAll('.remover-aluguel').forEach(btn=>btn.addEventListener('click',async ()=>{ if(!confirm('Remover aluguel?')) return; await deleteAluguel(btn.dataset.id); renderAlugueis(); }));
+  document.querySelectorAll('.devolucao').forEach(btn=>btn.addEventListener('click',()=>abrirModalDevolucao(btn.dataset.id)));
+  document.querySelectorAll('.pagamento').forEach(btn=>btn.addEventListener('click',()=>abrirModalPagamento(btn.dataset.id)));
+}
+
+// --- Modais ---
+function abrirModalCusto(motoId,custoId=null,tipo='',valor=0,data=''){ motoIdCusto=motoId;custoEditarId=custoId;document.getElementById('tipoCusto').value=tipo||'Transferência';document.getElementById('valorCusto').value=valor||'';document.getElementById('dataCusto').value=data||'';document.getElementById('modalCusto').style.display='flex';}
+document.getElementById('cancelCusto').onclick=()=>{document.getElementById('modalCusto').style.display='none';};
+document.getElementById('confirmCusto').onclick=async ()=>{const tipo=document.getElementById('tipoCusto').value;const valor=document.getElementById('valorCusto').value;const data=document.getElementById('dataCusto').value;if(!valor) return alert('Informe valor');if(custoEditarId){await editarCusto(custoEditarId,tipo,valor,data);}else{await addCusto(motoIdCusto,tipo,valor,data);}document.getElementById('modalCusto').style.display='none';renderMotos();};
+
+// Modal Detalhes
+async function abrirModalDetalhesAluguel(id){aluguelIdDetalhes=id;document.getElementById('observacoesTextoDetalhes').value='';const obs=await fetchObservacoes(id);const obsContainer=document.getElementById('listaObservacoesDetalhes');obsContainer.innerHTML='';if(obs.length===0) obsContainer.innerHTML='Nenhuma observação.'; else{obs.forEach(o=>{const div=document.createElement('div');div.innerHTML=`<strong>${o.data}</strong>: ${o.texto}`;obsContainer.appendChild(div);});}document.getElementById('modalDetalhesAluguel').style.display='flex';}
+document.getElementById('btnFecharDetalhes').onclick=()=>{document.getElementById('modalDetalhesAluguel').style.display='none';};
+document.getElementById('btnConfirmarObservacaoDetalhes').onclick=async ()=>{const texto=document.getElementById('observacoesTextoDetalhes').value.trim();if(!texto) return alert('Digite uma observação');await addObservacao(aluguelIdDetalhes,texto);abrirModalDetalhesAluguel(aluguelIdDetalhes);};
+
+// Modal Devolução
+function abrirModalDevolucao(id){aluguelIdDevolucao=id;document.getElementById('kmDevolucao').value='';document.getElementById('dataDevolucao').value='';document.getElementById('observacaoDevolucao').value='';document.getElementById('modalDevolucao').style.display='flex';}
+document.getElementById('btnCancelarDevolucao').onclick=()=>{document.getElementById('modalDevolucao').style.display='none';};
+document.getElementById('btnConfirmarDevolucao').onclick=async ()=>{
+  const km=Number(document.getElementById('kmDevolucao').value);
+  const data=document.getElementById('dataDevolucao').value;
+  const obs=document.getElementById('observacaoDevolucao').value;
+  if(!km||!data) return alert('Preencha km e data');
+  await fetch(`${API}/alugueis/${aluguelIdDevolucao}/devolucao`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({kmDevolucao:km,devolvidoEm:data,observacao:obs})});
+  document.getElementById('modalDevolucao').style.display='none'; renderAlugueis(); renderMotos();
+};
+
+// Modal Pagamento
+function abrirModalPagamento(id){aluguelIdPagamento=id;document.getElementById('valorPagamento').value='';document.getElementById('dataPagamento').value='';document.getElementById('modalPagamento').style.display='flex';}
+document.getElementById('btnCancelarPagamento').onclick=()=>{document.getElementById('modalPagamento').style.display='none';};
+document.getElementById('btnConfirmarPagamento').onclick=async ()=>{
+  const valor=Number(document.getElementById('valorPagamento').value);
+  const data=document.getElementById('dataPagamento').value;
+  if(!valor||!data) return alert('Preencha valor e data');
+  await fetch(`${API}/alugueis/${aluguelIdPagamento}/pagamentos`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valor,data})});
+  document.getElementById('modalPagamento').style.display='none';
+  renderAlugueis();
+};
+
+// --- Formulários ---
+document.getElementById('formMoto').onsubmit=async e=>{e.preventDefault();await addMoto(document.getElementById('motoName').value,Number(document.getElementById('motoKm').value));renderMotos();};
+document.getElementById('formAluguel').onsubmit=async e=>{e.preventDefault();await addAluguel({motoId:Number(document.getElementById('selectMoto').value),cliente:document.getElementById('cliente').value,retirada:document.getElementById('dataRetirada').value,devolucaoPrevista:document.getElementById('dataDevolucao').value,kmRetirada:Number(document.getElementById('kmRetirada').value),semanal:Number(document.getElementById('valorSemanal').value),caucao:Number(document.getElementById('valorCaucao').value)});renderAlugueis();};
+
+// Inicialização
+renderMotos(); renderAlugueis();
+</script>
+</body>
+</html>
